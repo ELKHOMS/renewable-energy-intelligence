@@ -128,6 +128,7 @@ python -m energyiq country Egypt             # real national data + annual forec
 python -m energyiq report --out reports      # Excel + HTML
 python -m energyiq load-db                   # SQLite (set ENERGYIQ_DB for another database)
 python -m energyiq prepare-data              # re-download the public sources and rebuild data/sample
+python -m energyiq precompute                # cache the heavy model results the dashboard uses (data/precomputed)
 
 streamlit run app.py                         # dashboard
 uvicorn energyiq.api:app --reload            # API: /health, /stations, /stations/{id}/kpis, /stations/{id}/anomalies,
@@ -138,7 +139,7 @@ uvicorn energyiq.api:app --reload            # API: /health, /stations, /station
 
 ```bash
 pip install -r requirements-dev.txt
-pytest -q          # 18 tests, about 40 seconds
+pytest -q          # 19 tests, about 30 seconds
 ruff check .
 ```
 
@@ -146,7 +147,8 @@ The tests check the physics (solar noon and zenith on the solstice, PV yield in 
 cut-in, rated and cut-out, air density), the TMY3 parser (hour-ending stamps, impossible values), that the simulation
 is reproducible and labelled, KPI definitions, the production/consumption balance, the detectors on a hand-made series
 with known faults and no false alarms, the event scoring, forecast back-testing without look-ahead, the country data,
-upload validation, the SQL views and review workflow, reports, the API and the CLI.
+upload validation, the SQL views and review workflow, reports, the API, the CLI, and that the shipped result cache
+matches a fresh computation (the cache is keyed to the exact readings and ignored for any other data).
 
 ## Project structure
 

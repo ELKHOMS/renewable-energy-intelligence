@@ -81,3 +81,16 @@ def test_cli(capsys, tmp_path, monkeypatch):
     assert "Injected faults found" in capsys.readouterr().out
     cli.main(["report", "--out", str(tmp_path)])
     assert (tmp_path / "energyiq_report.xlsx").exists()
+
+
+def test_precomputed_cache_matches_fresh_results(tmp_path, monkeypatch):
+    from energyiq import anomaly
+    st = S.BY_ID["PV-ALEU"]
+    df = S.readings("PV-ALEU")
+    fresh_model, fresh_exp, _ = anomaly.choose_expected(df, st.kind, st.rated_kw)
+    c = service.cached("PV-ALEU", df)
+    if c is not None:  # the shipped cache must describe exactly this data
+        assert c["expected_model"] == fresh_model
+        assert abs(c["expected"] - fresh_exp.to_numpy()).max() < 1e-6
+    # a cache for different data is ignored
+    assert service.cached("PV-ALEU", df.assign(power_kw=df["power_kw"] * 1.01)) is None

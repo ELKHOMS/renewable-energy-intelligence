@@ -28,6 +28,7 @@ def main(argv: list[str] | None = None) -> None:
     rep = sub.add_parser("report", help="Excel + HTML report")
     rep.add_argument("--out", type=Path, default=Path("reports"))
     sub.add_parser("load-db", help="Store stations, readings and anomalies in the database")
+    sub.add_parser("precompute", help="Cache the heavy model results used by the dashboard (data/precomputed)")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.WARNING)
     pd.set_option("display.width", 160)
@@ -78,6 +79,10 @@ def main(argv: list[str] | None = None) -> None:
         (args.out / "energyiq_report.xlsx").write_bytes(reports.excel_report())
         (args.out / "energyiq_report.html").write_text(reports.html_report(), encoding="utf-8")
         print(f"Wrote {args.out / 'energyiq_report.xlsx'} and {args.out / 'energyiq_report.html'}")
+    elif args.cmd == "precompute":
+        from energyiq import service
+        out = service.precompute()
+        print(f"Cached results for {', '.join(out)} in {service.PRECOMPUTED}")
     elif args.cmd == "load-db":
         from energyiq import db, service
         from energyiq.config import DB_URL

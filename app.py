@@ -28,8 +28,7 @@ def analysis(sid: str) -> dict:
 
 @st.cache_data(show_spinner="Back-testing forecasts...")
 def fc_backtest(sid: str, with_weather: bool):
-    stn = S.BY_ID[sid]
-    return forecast.backtest(S.readings(sid), stn.kind, stn.rated_kw, with_weather=with_weather)
+    return service.forecast_backtest(sid, with_weather)
 
 
 @st.cache_data

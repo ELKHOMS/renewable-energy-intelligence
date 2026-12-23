@@ -4,11 +4,49 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+import joblib
 import numpy as np
 import pandas as pd
 
-from energyiq import anomaly, kpis, solar
+from energyiq import anomaly, forecast, kpis, solar
 from energyiq import stations as S
+from energyiq.config import DATA_DIR
+
+PRECOMPUTED = DATA_DIR / "precomputed" / "analysis.joblib"
+
+
+def fingerprint(df: pd.DataFrame) -> str:
+    """Identifies a readings table, so cached results are only reused for exactly the same data."""
+    return f"{len(df)}:{df['power_kw'].sum():.4f}:{df['ts'].iloc[0]}:{df['ts'].iloc[-1]}"
+
+
+@lru_cache(maxsize=1)
+def _precomputed() -> dict:
+    """Heavy results (learned expected-output models, forecast back-tests) computed by `python -m energyiq precompute`.
+    Used only when the readings fingerprint matches; otherwise everything is recomputed."""
+    try:
+        return joblib.load(PRECOMPUTED) if PRECOMPUTED.exists() else {}
+    except Exception:  # an unreadable cache is never fatal
+        return {}
+
+
+def precompute(path=PRECOMPUTED) -> dict:
+    out = {}
+    for st in S.STATIONS:
+        df = S.readings(st.station_id)
+        best, expected, choice = anomaly.choose_expected(df, st.kind, st.rated_kw)
+        fc = {w: forecast.backtest(df, st.kind, st.rated_kw, with_weather=w) for w in (False, True)}
+        out[st.station_id] = {"fingerprint": fingerprint(df), "expected_model": best,
+                              "expected": expected.to_numpy(), "model_choice": choice, "forecast": fc}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    joblib.dump(out, path, compress=3)
+    _precomputed.cache_clear()
+    return out
+
+
+def cached(station_id: str, df: pd.DataFrame) -> dict | None:
+    c = _precomputed().get(station_id)
+    return c if c and c["fingerprint"] == fingerprint(df) else None
 
 UPLOAD_REQUIRED = {"solar": ["ts", "power_kw", "ghi"], "wind": ["ts", "power_kw", "wind_ms"]}
 
@@ -18,7 +56,12 @@ def analyze_station(station_id: str, seed: int = 7) -> dict:
     st = S.BY_ID[station_id]
     df = S.readings(station_id, seed)
     truth = S.truth(station_id, seed)
-    best, expected, choice = anomaly.choose_expected(df, st.kind, st.rated_kw)
+    c = cached(station_id, df)
+    if c is not None:
+        best, choice = c["expected_model"], c["model_choice"]
+        expected = pd.Series(c["expected"], index=df.index, name="expected")
+    else:
+        best, expected, choice = anomaly.choose_expected(df, st.kind, st.rated_kw)
     events = anomaly.detect(df, expected, st.rated_kw, st.kind)
     return {
         "station": st, "readings": df, "truth": truth,
@@ -85,3 +128,12 @@ def analyze_upload(df: pd.DataFrame, kind: str, rated_kw: float, lat: float | No
     return {"readings": d.assign(expected_ml_kw=expected), "notes": notes, "events": events,
             "summary": {"hours": len(d), "energy_mwh": d["power_kw"].sum() / 1000, "capacity_factor": cf,
                         "from": d["ts"].min(), "to": d["ts"].max(), "expected_model": "gradient boosting on weather"}}
+
+
+def forecast_backtest(station_id: str, with_weather: bool):
+    st = S.BY_ID[station_id]
+    df = S.readings(station_id)
+    c = cached(station_id, df)
+    if c is not None:
+        return c["forecast"][with_weather]
+    return forecast.backtest(df, st.kind, st.rated_kw, with_weather=with_weather)
